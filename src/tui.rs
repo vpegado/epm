@@ -1,4 +1,4 @@
-//! `epm tui`: a full-screen interface to the same functions as the commands.
+//! `epm tui`: a TUI for the same functions as the commands.
 //!
 //! The printer is slow, so every request runs on its own thread and reports
 //! back through a channel; the screen stays responsive meanwhile.
@@ -36,7 +36,7 @@ const NOTCH: Duration = Duration::from_millis(20);
 
 pub fn run(printer: Printer, device: Option<PathBuf>) -> Result<()> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        bail!("the full-screen page needs a terminal");
+        bail!("the TUI needs a terminal");
     }
     let mut app = App::new(printer, device);
     app.start();

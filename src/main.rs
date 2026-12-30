@@ -75,7 +75,7 @@ struct Device {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Browse and change everything on a full-screen page
+    /// Browse and change everything in a TUI
     Tui {
         #[command(flatten)]
         device: Device,

@@ -24,7 +24,7 @@ cargo install --path .
 
 This installs `epm` to `~/.cargo/bin`.
 
-## Full-screen mode
+## TUI
 
 ```
 epm tui
