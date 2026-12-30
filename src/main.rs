@@ -1,6 +1,6 @@
 //! Linux replacement for Samsung Easy Printer Manager, Easy Wireless Setup and SetIP.
 //!
-//! Clean implementation of the protocols described in PROTOCOL.md.
+//! Implements the protocols described in PROTOCOL.md.
 mod http;
 mod setip;
 mod settings;

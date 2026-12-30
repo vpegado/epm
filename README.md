@@ -96,9 +96,10 @@ Other Samsung models may work but have not been tried.
 cargo test                    # uses simulators, never a real printer
 ```
 
-[PROTOCOL.md](PROTOCOL.md) describes the protocols, which were worked out by reverse engineering
-the Windows programs. No Samsung code is included.
+[PROTOCOL.md](PROTOCOL.md) describes the protocols. They were worked out by reverse engineering
+the Windows programs, solely to make the printer work with Linux. No Samsung code is included.
 
 ## Licence
 
-[MIT](LICENSE). This is an unofficial project, not affiliated with or endorsed by Samsung.
+[MIT](LICENSE). This is an unofficial project, not affiliated with or endorsed by Samsung
+or HP. Samsung is a trademark of its owner, used here only to say which printers this works with.
