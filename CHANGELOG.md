@@ -4,6 +4,8 @@ Notable changes to `epm`. Versions follow [Semantic Versioning](https://semver.o
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-30
+
 - `tui`: a full-screen mode for status, settings, actions and Wi-Fi setup
 
 ## 0.1.0 - 2026-12-30
