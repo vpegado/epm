@@ -17,7 +17,7 @@ use ratatui::crossterm::event::{
     KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::crossterm::execute;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap};
@@ -137,6 +137,8 @@ struct App {
     page: usize,
     /// Where each visible tab was last drawn: columns and page.
     tab_columns: Vec<(Range<u16>, usize)>,
+    /// Where the list that takes input was last drawn: the popup's, else the page's.
+    list_area: Rect,
     list: ListState,
     popup: Option<Popup>,
     busy: Option<Busy>,
@@ -158,6 +160,7 @@ impl App {
             pending: Values::new(),
             page: 0,
             tab_columns: Vec::new(),
+            list_area: Rect::ZERO,
             list: ListState::default().with_selected(Some(0)),
             popup: None,
             busy: None,
@@ -453,21 +456,45 @@ impl App {
         }
     }
 
-    /// Clicking a tab opens it; the wheel works like the arrow keys.
+    /// Clicking a tab opens it. Clicking a row selects it, and clicking the selected
+    /// row is like Enter. The wheel works like the arrow keys.
     fn mouse(&mut self, mouse: MouseEvent) {
         match mouse.kind {
             MouseEventKind::ScrollDown => self.key(KeyCode::Down.into()),
             MouseEventKind::ScrollUp => self.key(KeyCode::Up.into()),
-            MouseEventKind::Down(MouseButton::Left) if mouse.row == 0 && self.popup.is_none() => {
-                let hit = self
-                    .tab_columns
-                    .iter()
-                    .find(|(columns, _)| columns.contains(&mouse.column));
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.click(Position::new(mouse.column, mouse.row));
+            }
+            _ => {}
+        }
+    }
+
+    fn click(&mut self, at: Position) {
+        let rows = self.row_count();
+        let (state, len) = match &mut self.popup {
+            None if at.y == 0 => {
+                let hit = self.tab_columns.iter().find(|(c, _)| c.contains(&at.x));
                 if let Some(&(_, page)) = hit {
                     self.turn(page);
                 }
+                return;
             }
-            _ => {}
+            None => (&mut self.list, rows),
+            Some(Popup::Choice { options, state, .. }) => (state, options.len()),
+            Some(Popup::Printer { found, state }) => (state, found.len()),
+            Some(_) => return,
+        };
+        if !self.list_area.contains(at) {
+            return;
+        }
+        let row = state.offset() + (at.y - self.list_area.y) as usize;
+        if row >= len {
+            return;
+        }
+        if state.selected() == Some(row) {
+            self.key(KeyCode::Enter.into());
+        } else {
+            state.select(Some(row));
         }
     }
 
@@ -724,6 +751,7 @@ impl App {
             Constraint::Length(2),
         ])
         .areas(frame.area());
+        self.list_area = body;
         frame.render_widget(self.tab_bar(tabs.width), tabs);
         if self.page == 0 {
             frame.render_widget(self.status_view(), body);
@@ -877,6 +905,7 @@ impl App {
                 state,
             }) => {
                 let inner = open_popup(frame, setting, 50, options.len() as u16);
+                self.list_area = inner;
                 let rows = options
                     .iter()
                     .map(|(_, label)| ListItem::new(label.clone()));
@@ -885,6 +914,7 @@ impl App {
             }
             Some(Popup::Printer { found, state }) => {
                 let inner = open_popup(frame, "Choose a printer", 60, found.len() as u16);
+                self.list_area = inner;
                 let rows = found
                     .iter()
                     .map(|(ip, model)| ListItem::new(format!("{ip:<16}{model}")));
@@ -1156,6 +1186,49 @@ mod tests {
         press(&mut app, "<Esc>");
         app.mouse(click(column, 0));
         assert_eq!(app.page, 2);
+    }
+
+    #[test]
+    fn mouse_picks_rows() {
+        /// Click the first place on screen that shows `text`.
+        fn click(app: &mut App, height: u16, text: &str) {
+            let shown = screen(app, 80, height);
+            let (row, line) = shown
+                .lines()
+                .enumerate()
+                .find(|(_, l)| l.contains(text))
+                .unwrap_or_else(|| panic!("no {text} in {shown}"));
+            // Each line starts with a quote that is not on screen.
+            let column = line[..line.find(text).unwrap()].chars().count() - 1;
+            app.click(Position::new(column as u16, row as u16));
+            settle(app);
+        }
+        let mock = Mock::new(Auth::None, false);
+        let mut app = start(&mock);
+        click(&mut app, 24, "System");
+        click(&mut app, 24, "AutoOff");
+        assert!(app.popup.is_none() && app.list.selected() == Some(1));
+        click(&mut app, 24, "AutoOff");
+        assert!(matches!(app.popup, Some(Popup::Choice { .. })));
+        // Outside the popup's list nothing happens, not even on a tab.
+        click(&mut app, 24, "PowerSave");
+        click(&mut app, 24, "Network");
+        assert!(app.page == 1 && app.popup.is_some());
+        app.click(Position::new(app.list_area.x, app.list_area.y)); // Off
+        assert!(app.popup.is_some());
+        app.click(Position::new(app.list_area.x, app.list_area.y));
+        assert!(app.popup.is_none());
+        assert_eq!(app.pending("AutoOff"), Some("Off"));
+        // Empty space below the rows, and a list scrolled on a short screen.
+        screen(&mut app, 80, 24);
+        app.click(Position::new(5, 20));
+        assert!(app.popup.is_none() && app.list.selected() == Some(1));
+        click(&mut app, 24, "Network");
+        app.select(5);
+        click(&mut app, 7, "Assign ");
+        assert_eq!(app.row().unwrap().1.tag, "Assign");
+        assert!(app.list.offset() > 0);
+        assert!(mock.posts().is_empty());
     }
 
     #[test]
