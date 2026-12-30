@@ -1,0 +1,13 @@
+#!/bin/sh
+# Reject commit messages that do not follow Conventional Commits. See CONTRIBUTING.md.
+subject=$(grep -v '^#' "$1" | sed '/./,$!d' | head -n 1)
+case $subject in
+    "Merge "* | "Revert "* | "fixup! "* | "squash! "* | "amend! "*) exit 0 ;;
+esac
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+if ! printf '%s\n' "$subject" | grep -Eq "^($types)(\([a-z0-9-]+\))?!?: [^ ]"; then
+    echo "Not a conventional commit: $subject" >&2
+    echo "Expected: type(optional-scope): description, e.g. 'fix(usb): retry the scan'" >&2
+    echo "Types: $types" >&2
+    exit 1
+fi

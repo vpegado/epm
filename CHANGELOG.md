@@ -1,0 +1,14 @@
+# Changelog
+
+Notable changes to `epm`. Versions follow [Semantic Versioning](https://semver.org).
+
+## Unreleased
+
+## 0.1.0 - 2026-12-30
+
+First version.
+
+- `status`, `list`, `get`, `set`, `defaults` and `press` for printers on the network
+- `discover` to find printers
+- `wifi-scan` and `wifi-join` to set up Wi-Fi over USB
+- `setip` to assign an address by MAC (untested on a real printer)

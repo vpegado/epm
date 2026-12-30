@@ -96,6 +96,9 @@ Other Samsung models may work but have not been tried.
 cargo test                    # uses simulators, never a real printer
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for commit and version rules, and
+[CHANGELOG.md](CHANGELOG.md) for what changed.
+
 [PROTOCOL.md](PROTOCOL.md) describes the protocols. They were worked out by reverse engineering
 the Windows programs, solely to make the printer work with Linux. No Samsung code is included.
 
