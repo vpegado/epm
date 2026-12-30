@@ -4,6 +4,8 @@ Notable changes to `epm`. Versions follow [Semantic Versioning](https://semver.o
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-30
+
 - Show the address of the printer's own web page in `status` and `tui`
 - Fix a missing space in the titles of number fields in `tui`
 
