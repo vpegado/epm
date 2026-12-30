@@ -13,6 +13,7 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 libc = "0.2"
 md5 = "0.8"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 roxmltree = "0.21"
 rpassword = "7"
 

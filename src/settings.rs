@@ -85,6 +85,23 @@ impl Settings {
             .with_context(|| format!("unknown action '{name}'"))
     }
 
+    /// Whether the setting has this value on the printer.
+    pub fn holds(&self, name: &str, value: &str) -> bool {
+        self.exact(name).and_then(|e| e.attr("CURRENT")) == Some(value)
+    }
+
+    /// Factory values of a tab's editable settings.
+    pub fn factory(&self, tab: &Tab) -> Values {
+        tab.rows
+            .iter()
+            .filter(|e| {
+                self.exact(&e.tag)
+                    .is_some_and(|first| std::ptr::eq(first, *e))
+            })
+            .filter_map(|e| Some((e.tag.clone(), e.attr("FACTORY")?.to_string())))
+            .collect()
+    }
+
     fn current<'a>(&'a self, name: &str, pending: &'a [(String, String)]) -> Option<&'a str> {
         match pending.iter().find(|(k, _)| k == name) {
             Some((_, value)) => Some(value),

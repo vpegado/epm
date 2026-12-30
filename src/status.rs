@@ -1,5 +1,43 @@
 //! Decoding the printer's status bytes and its supplies page.
+use anyhow::Result;
+
+use crate::http::Printer;
+use crate::snmp;
+use crate::text::clean;
 use crate::xml::Elem;
+
+/// Everything the status page shows, as labels and values.
+pub fn read(p: &Printer) -> Result<Vec<(&'static str, String)>> {
+    let state = match p.snmp(snmp::OID_STATUS)? {
+        Some(snmp::Value::Bytes(code)) if code.len() >= 5 => {
+            message(&p.get_xml("/SmartPanel/sm.xml")?, &code)
+        }
+        _ => "unknown (no SNMP answer)".to_string(),
+    };
+    let supplies = p.get("/sws/app/information/supplies/supplies.json")?;
+    let supplies = String::from_utf8_lossy(&supplies);
+    let toner = |name| js_value(&supplies, "toner_black", name).unwrap_or("?");
+    let snmp = |oid| -> Result<String> {
+        Ok(p.snmp(oid)?
+            .map_or_else(|| "unknown".to_string(), |v| v.text()))
+    };
+    let toner = format!(
+        "{}% ({}, {} pages printed, rated {})",
+        toner("remaining"),
+        toner("id"),
+        toner("cnt"),
+        toner("capa")
+    );
+    Ok(vec![
+        ("Model", snmp(snmp::OID_MODEL)?),
+        ("Status", clean(&state)),
+        ("Toner", clean(&toner)),
+        ("Total pages", snmp(snmp::OID_PAGES)?),
+        ("Serial", snmp(snmp::OID_SERIAL)?),
+        ("Firmware", snmp(snmp::OID_FIRMWARE)?),
+        ("Address", clean(&p.host)),
+    ])
+}
 
 /// Parse `[01][FF]` notation.
 fn hex_list(text: &str) -> Vec<u8> {

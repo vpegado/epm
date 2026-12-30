@@ -7,6 +7,7 @@ mod settings;
 mod snmp;
 mod status;
 mod text;
+mod tui;
 mod usb;
 mod xml;
 
@@ -19,7 +20,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 
-use http::{Printer, build_payload};
+use http::{LoginRequired, Printer, Saved, build_payload};
 use setip::Ipv4Settings;
 use settings::{Settings, Values, convert, display, is_choice, is_editable, kind};
 use text::clean;
@@ -74,6 +75,11 @@ struct Device {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Browse and change everything on a full-screen page
+    Tui {
+        #[command(flatten)]
+        device: Device,
+    },
     /// Find printers on the local network
     Discover,
     /// Status, toner and page count
@@ -193,22 +199,25 @@ fn run(cli: Cli) -> Result<()> {
         .host
         .or_else(|| std::env::var("EPM_HOST").ok())
         .filter(|h| !h.is_empty());
-    let printer = Printer {
-        host: match host {
-            Some(host) => host,
-            None => find_one(&cli.community)?,
-        },
+    let mut printer = Printer {
+        host: host.unwrap_or_default(),
         community: cli.community,
         user: cli.user,
         password: std::env::var("EPM_PASSWORD").ok(),
     };
+    if let Command::Tui { device } = cli.command {
+        return tui::run(printer, device.device);
+    }
+    if printer.host.is_empty() {
+        printer.host = find_one(&printer.community)?;
+    }
     match cli.command {
         Command::Status => show_status(&printer),
         Command::List { tab, secrets } => list(&printer, tab.as_deref(), secrets.show_secrets),
         Command::Get { name, secrets } => get(&printer, &name, secrets.show_secrets),
-        Command::Set { assignments, write } => set(&printer, &assignments, &write),
-        Command::Defaults { tab, write } => defaults(&printer, &tab, &write),
-        Command::Press { name, write } => press(&printer, &name, &write),
+        Command::Set { assignments, write } => set(printer, &assignments, &write),
+        Command::Defaults { tab, write } => defaults(printer, &tab, &write),
+        Command::Press { name, write } => press(printer, &name, &write),
         _ => unreachable!("handled above"),
     }
 }
@@ -250,36 +259,8 @@ fn find_one(community: &str) -> Result<String> {
 }
 
 fn show_status(p: &Printer) -> Result<()> {
-    let state = match p.snmp(snmp::OID_STATUS)? {
-        Some(snmp::Value::Bytes(code)) if code.len() >= 5 => {
-            status::message(&p.get_xml("/SmartPanel/sm.xml")?, &code)
-        }
-        _ => "unknown (no SNMP answer)".to_string(),
-    };
-    let supplies = p.get("/sws/app/information/supplies/supplies.json")?;
-    let supplies = String::from_utf8_lossy(&supplies);
-    let toner = |name| status::js_value(&supplies, "toner_black", name).unwrap_or("?");
-    let snmp = |oid| -> Result<String> {
-        Ok(p.snmp(oid)?
-            .map_or_else(|| "unknown".to_string(), |v| v.text()))
-    };
-    let toner = format!(
-        "{}% ({}, {} pages printed, rated {})",
-        toner("remaining"),
-        toner("id"),
-        toner("cnt"),
-        toner("capa")
-    );
-    for (name, value) in [
-        ("Model:", snmp(snmp::OID_MODEL)?),
-        ("Status:", state),
-        ("Toner:", toner),
-        ("Total pages:", snmp(snmp::OID_PAGES)?),
-        ("Serial:", snmp(snmp::OID_SERIAL)?),
-        ("Firmware:", snmp(snmp::OID_FIRMWARE)?),
-        ("Address:", p.host.clone()),
-    ] {
-        println!("{name:<13}{}", clean(&value));
+    for (name, value) in status::read(p)? {
+        println!("{:<13}{value}", format!("{name}:"));
     }
     Ok(())
 }
@@ -344,11 +325,8 @@ fn show_dry_run(values: &[(String, String)]) {
     );
 }
 
-fn apply(p: &Printer, s: &Settings, mut values: Values, write: &WriteArgs) -> Result<()> {
-    let differs = |s: &Settings, name: &str, value: &str| {
-        s.exact(name).and_then(|e| e.attr("CURRENT")) != Some(value)
-    };
-    values.retain(|(name, value)| differs(s, name, value));
+fn apply(p: Printer, s: &Settings, mut values: Values, write: &WriteArgs) -> Result<()> {
+    values.retain(|(name, value)| !s.holds(name, value));
     if values.is_empty() {
         println!("Nothing to change.");
         return Ok(());
@@ -366,30 +344,26 @@ fn apply(p: &Printer, s: &Settings, mut values: Values, write: &WriteArgs) -> Re
         return Ok(());
     }
     confirm(&write.consent, &format!("Apply to {}?", p.host))?;
-    p.store(&values)?;
-    let now = match p.settings() {
-        Ok(now) => now,
-        Err(e) => {
-            println!("Sent, but could not read the settings back: {e:#}");
-            return Ok(());
-        }
-    };
-    let failed: Vec<_> = values
-        .iter()
-        .filter(|(name, value)| differs(&now, name, value))
-        .map(|(name, _)| name.as_str())
-        .collect();
-    if !failed.is_empty() {
-        bail!(
-            "printer accepted the request but did not change: {}",
-            failed.join(", ")
-        );
+    match with_login(p, |p| p.save(&values))? {
+        Saved::Verified(_) => println!("Saved and verified."),
+        Saved::Unchecked(e) => println!("Sent, but could not read the settings back: {e:#}"),
     }
-    println!("Saved and verified.");
     Ok(())
 }
 
-fn set(p: &Printer, assignments: &[String], write: &WriteArgs) -> Result<()> {
+/// Run a request; if the printer wants a login, ask for the password and retry.
+fn with_login<T>(mut p: Printer, action: impl Fn(&Printer) -> Result<T>) -> Result<T> {
+    match action(&p) {
+        Err(e) if e.is::<LoginRequired>() && std::io::stdin().is_terminal() => {
+            let prompt = format!("Password for {}@{}: ", p.user, p.host);
+            p.password = Some(rpassword::prompt_password(prompt)?);
+            action(&p)
+        }
+        result => result,
+    }
+}
+
+fn set(p: Printer, assignments: &[String], write: &WriteArgs) -> Result<()> {
     let s = p.settings()?;
     let mut values = Values::new();
     for pair in assignments {
@@ -416,23 +390,18 @@ fn unknown_tab(s: &Settings) -> anyhow::Error {
     anyhow::anyhow!("unknown tab; choose one of {}", all.join(", "))
 }
 
-fn defaults(p: &Printer, tab: &str, write: &WriteArgs) -> Result<()> {
+fn defaults(p: Printer, tab: &str, write: &WriteArgs) -> Result<()> {
     let s = p.settings()?;
     let tab = s
         .tabs
         .iter()
         .find(|t| t.is_called(tab))
         .ok_or_else(|| unknown_tab(&s))?;
-    let values = tab
-        .rows
-        .iter()
-        .filter(|e| s.exact(&e.tag).is_some_and(|first| std::ptr::eq(first, *e)))
-        .filter_map(|e| Some((e.tag.clone(), e.attr("FACTORY")?.to_string())))
-        .collect();
+    let values = s.factory(tab);
     apply(p, &s, values, write)
 }
 
-fn press(p: &Printer, name: &str, write: &WriteArgs) -> Result<()> {
+fn press(p: Printer, name: &str, write: &WriteArgs) -> Result<()> {
     let s = p.settings()?;
     let e = s.button(name)?;
     if let Some(url) = e.attr("URL").filter(|u| !u.is_empty()) {
@@ -450,7 +419,7 @@ fn press(p: &Printer, name: &str, write: &WriteArgs) -> Result<()> {
     let label = e.attr("BUTTONLABEL").unwrap_or("Run");
     let title = e.attr("STRING").unwrap_or(&e.tag);
     confirm(&write.consent, &format!("{label} '{title}' on {}?", p.host))?;
-    p.store(&values)?;
+    with_login(p, |p| p.store(&values))?;
     println!("Sent.");
     Ok(())
 }
@@ -490,11 +459,11 @@ fn wifi_join(
         })?;
     let key = match std::env::var("EPM_WIFI_KEY") {
         Ok(key) => Some(key),
-        Err(_) if network.needs_key() => Some(http::ask_password(
-            &format!("Password for '{ssid}': "),
-            "set EPM_WIFI_KEY",
-        )?),
-        Err(_) => None,
+        Err(_) if !network.needs_key() => None,
+        Err(_) if !std::io::stdin().is_terminal() => bail!("set EPM_WIFI_KEY"),
+        Err(_) => Some(rpassword::prompt_password(format!(
+            "Password for '{ssid}': "
+        ))?),
     };
     let payload = usb::join_payload(network, key.as_deref(), fixed.as_ref())?;
     confirm(

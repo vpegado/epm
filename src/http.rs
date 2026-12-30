@@ -2,7 +2,7 @@
 //!
 //! Hand-written because the firmware is old and picky: this sends the header
 //! spelling and order that is known to work on the M2020.
-use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
@@ -18,11 +18,42 @@ const MAX_BODY: u64 = 16 << 20;
 const STORE: &str = "/IDS/StoreIDS.cgi";
 const BOUNDARY: &str = "-------------EPM";
 
+#[derive(Clone)]
 pub struct Printer {
     pub host: String,
     pub community: String,
     pub user: String,
     pub password: Option<String>,
+}
+
+/// The printer wants a login and `Printer::password` is not set.
+#[derive(Debug)]
+pub struct LoginRequired;
+
+/// The printer refused the user name or password.
+#[derive(Debug)]
+pub struct WrongPassword;
+
+impl std::fmt::Display for LoginRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("printer requires a login; set EPM_PASSWORD")
+    }
+}
+
+impl std::fmt::Display for WrongPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("wrong user name or password")
+    }
+}
+
+impl std::error::Error for LoginRequired {}
+impl std::error::Error for WrongPassword {}
+
+/// What is known after the printer accepted a change.
+pub enum Saved {
+    Verified(Settings),
+    /// The settings could not be read back.
+    Unchecked(anyhow::Error),
 }
 
 struct Response {
@@ -119,41 +150,43 @@ impl Printer {
         snmp::get(&self.host, oid, &self.community, Duration::from_secs(2), 3)
     }
 
+    /// Save settings and check that they changed.
+    pub fn save(&self, values: &[(String, String)]) -> Result<Saved> {
+        self.store(values)?;
+        let now = match self.settings() {
+            Ok(now) => now,
+            Err(e) => return Ok(Saved::Unchecked(e)),
+        };
+        let failed: Vec<_> = values
+            .iter()
+            .filter(|(name, value)| !now.holds(name, value))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if !failed.is_empty() {
+            bail!(
+                "printer accepted the request but did not change: {}",
+                failed.join(", ")
+            );
+        }
+        Ok(Saved::Verified(now))
+    }
+
+    /// Send values to the printer. Fails with `LoginRequired` or `WrongPassword`
+    /// if it wants a (different) password.
     pub fn store(&self, values: &[(String, String)]) -> Result<()> {
         let body = multipart(&build_payload(values));
         let mut response = self.request(STORE, Some(&body), None)?;
         if response.status == 401 {
-            let password = match &self.password {
-                Some(password) => password.clone(),
-                None => {
-                    let password = ask_password(
-                        &format!("Password for {}@{}: ", self.user, self.host),
-                        "printer requires a login; set EPM_PASSWORD",
-                    )?;
-                    // Typing takes time, so get a fresh challenge.
-                    response = self.request(STORE, Some(&body), None)?;
-                    password
-                }
-            };
-            if response.status == 401 {
-                let auth = authorize(&response.challenges, &self.user, &password, &cnonce()?)?;
-                response = self.request(STORE, Some(&body), Some(&auth))?;
-            }
+            let password = self.password.as_deref().ok_or(LoginRequired)?;
+            let auth = authorize(&response.challenges, &self.user, password, &cnonce()?)?;
+            response = self.request(STORE, Some(&body), Some(&auth))?;
         }
         match response.status {
             200..=299 => Ok(()),
-            401 => bail!("wrong user name or password"),
+            401 => Err(WrongPassword.into()),
             code => bail!("printer rejected the change: HTTP {code}"),
         }
     }
-}
-
-/// Prompt without echo; fails with `otherwise` when there is no terminal.
-pub fn ask_password(prompt: &str, otherwise: &str) -> Result<String> {
-    if !std::io::stdin().is_terminal() {
-        bail!("{otherwise}");
-    }
-    Ok(rpassword::prompt_password(prompt)?)
 }
 
 fn read_line(input: &mut impl BufRead) -> Result<String> {

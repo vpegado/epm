@@ -24,6 +24,18 @@ cargo install --path .
 
 This installs `epm` to `~/.cargo/bin`.
 
+## Full-screen mode
+
+```
+epm tui
+```
+
+This shows the status, every setting and action, and Wi-Fi setup in one place. Move with the arrow
+keys and press Enter to change something. Changes are only sent once you press `s`, review them and
+confirm. The keys are listed at the bottom.
+
+It does everything below except `setip` and joining Wi-Fi with a static address.
+
 ## Connect the printer to Wi-Fi
 
 Connect the printer by USB, then:
@@ -87,6 +99,9 @@ On a real M2020 with firmware V3.00.01.10:
 | `status`, `list`, `get`, `discover` | Yes |
 | `set` | Yes |
 | `wifi-scan`, `wifi-join` (WPA2 with DHCP) | Yes |
+| `tui`: status, browsing settings, Wi-Fi scan | Yes |
+| `tui`: saving and actions | No, simulator only |
+| `tui`: joining Wi-Fi | No; it uses the same code as `wifi-join` |
 | `press` | Only in an earlier Python version |
 | `wifi-join` with an open network or static address | No, simulator only |
 | `defaults` | No, dry run only |

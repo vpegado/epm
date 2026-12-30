@@ -30,6 +30,7 @@ pub struct UsbPrinter {
 }
 
 /// A network the printer can see.
+#[derive(Clone)]
 pub struct Network {
     /// This entry is the printer's own ad-hoc network.
     pub is_self: bool,
@@ -368,6 +369,11 @@ pub fn join_payload(
     Ok(format!(
         "<ROOT><PRINTERSETTINGSINFO><INFORMATION>{body}</INFORMATION></PRINTERSETTINGSINFO></ROOT>"
     ))
+}
+
+#[cfg(test)]
+pub fn test_networks(xml: &str) -> Vec<Network> {
+    networks(&Elem::parse(xml.as_bytes()).unwrap())
 }
 
 #[cfg(test)]
