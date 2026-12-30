@@ -4,6 +4,8 @@ Notable changes to `epm`. Versions follow [Semantic Versioning](https://semver.o
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-30
+
 - Fix the mouse wheel moving several rows at a time in `tui`
 
 ## 0.5.0 - 2026-12-30
