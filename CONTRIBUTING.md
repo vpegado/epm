@@ -39,3 +39,6 @@ version instead.
 3. Move the "Unreleased" notes in `CHANGELOG.md` under the new version and date.
 4. Commit as `chore(release): vX.Y.Z`.
 5. Run `git tag -a vX.Y.Z -m vX.Y.Z`, then `git push --follow-tags`.
+
+Pushing the tag makes GitHub Actions run the tests, build a static Linux binary and publish the
+release with that version's changelog notes.

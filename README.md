@@ -12,7 +12,11 @@ It only manages the printer. To print, set up a queue in CUPS as usual.
 
 ## Install
 
-You need a recent [Rust toolchain](https://rustup.rs) (developed with 1.100).
+Download the static x86-64 Linux binary from the
+[releases page](https://github.com/vpegado/epm/releases), unpack it, and put `epm` somewhere on
+your `PATH`.
+
+To build it yourself, you need a recent [Rust toolchain](https://rustup.rs) (developed with 1.100).
 
 ```
 cargo install --path .
