@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use ratatui::Frame;
@@ -30,6 +30,9 @@ use crate::xml::Elem;
 use crate::{snmp, status};
 
 const TICK: Duration = Duration::from_millis(100);
+/// Many terminals send several wheel events for one notch. Those arrive together,
+/// while even fast scrolling leaves more time than this between notches.
+const NOTCH: Duration = Duration::from_millis(20);
 
 pub fn run(printer: Printer, device: Option<PathBuf>) -> Result<()> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
@@ -139,6 +142,7 @@ struct App {
     tab_columns: Vec<(Range<u16>, usize)>,
     /// Where the list that takes input was last drawn: the popup's, else the page's.
     list_area: Rect,
+    last_scroll: Option<(KeyCode, Instant)>,
     list: ListState,
     popup: Option<Popup>,
     busy: Option<Busy>,
@@ -161,6 +165,7 @@ impl App {
             page: 0,
             tab_columns: Vec::new(),
             list_area: Rect::ZERO,
+            last_scroll: None,
             list: ListState::default().with_selected(Some(0)),
             popup: None,
             busy: None,
@@ -460,12 +465,23 @@ impl App {
     /// row is like Enter. The wheel works like the arrow keys.
     fn mouse(&mut self, mouse: MouseEvent) {
         match mouse.kind {
-            MouseEventKind::ScrollDown => self.key(KeyCode::Down.into()),
-            MouseEventKind::ScrollUp => self.key(KeyCode::Up.into()),
+            MouseEventKind::ScrollDown => self.scroll(KeyCode::Down, Instant::now()),
+            MouseEventKind::ScrollUp => self.scroll(KeyCode::Up, Instant::now()),
             MouseEventKind::Down(MouseButton::Left) => {
                 self.click(Position::new(mouse.column, mouse.row));
             }
             _ => {}
+        }
+    }
+
+    /// One step per notch of the wheel.
+    fn scroll(&mut self, direction: KeyCode, now: Instant) {
+        let repeated = self
+            .last_scroll
+            .is_some_and(|(last, at)| last == direction && now.duration_since(at) < NOTCH);
+        if !repeated {
+            self.last_scroll = Some((direction, now));
+            self.key(direction.into());
         }
     }
 
@@ -1186,6 +1202,26 @@ mod tests {
         press(&mut app, "<Esc>");
         app.mouse(click(column, 0));
         assert_eq!(app.page, 2);
+    }
+
+    #[test]
+    fn wheel_moves_one_row_per_notch() {
+        let mock = Mock::new(Auth::None, false);
+        let mut app = start(&mock);
+        app.turn(2);
+        let begin = Instant::now();
+        let mut scroll = |direction, milliseconds| {
+            app.scroll(direction, begin + Duration::from_millis(milliseconds));
+            app.list.selected().unwrap()
+        };
+        for (notch, start) in [(1, 0), (2, 40), (3, 80)] {
+            for event in 0..3 {
+                assert_eq!(scroll(KeyCode::Down, start + event), notch);
+            }
+        }
+        // Turning back works at once.
+        assert_eq!(scroll(KeyCode::Up, 85), 2);
+        assert_eq!(scroll(KeyCode::Up, 86), 2);
     }
 
     #[test]
