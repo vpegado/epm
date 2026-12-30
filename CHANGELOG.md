@@ -4,6 +4,8 @@ Notable changes to `epm`. Versions follow [Semantic Versioning](https://semver.o
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-30
+
 - Open tabs in `tui` by clicking them
 
 ## 0.3.0 - 2026-12-30
