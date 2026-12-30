@@ -36,6 +36,7 @@ pub fn read(p: &Printer) -> Result<Vec<(&'static str, String)>> {
         ("Serial", snmp(snmp::OID_SERIAL)?),
         ("Firmware", snmp(snmp::OID_FIRMWARE)?),
         ("Address", clean(&p.host)),
+        ("Web page", clean(&p.base())),
     ])
 }
 
