@@ -33,8 +33,10 @@ epm tui
 ![Recording of epm tui: viewing the status, changing two settings, and saving them](docs/tui.gif)
 
 This shows the status, every setting and action, and Wi-Fi setup in one place. Move with the arrow
-keys and press Enter to change something. Changes are only sent once you press `s`, review them and
+keys, or click a tab, and press Enter to change something. Changes are only sent once you press `s`, review them and
 confirm. The keys are listed at the bottom.
+
+To select text with the mouse, hold Shift, as in most programs of this kind.
 
 It does everything below except `setip` and joining Wi-Fi with a static address.
 

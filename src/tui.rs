@@ -4,6 +4,7 @@
 //! back through a channel; the screen stays responsive meanwhile.
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
@@ -11,7 +12,11 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use ratatui::Frame;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
+    KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::crossterm::execute;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -32,22 +37,31 @@ pub fn run(printer: Printer, device: Option<PathBuf>) -> Result<()> {
     }
     let mut app = App::new(printer, device);
     app.start();
+    // Runs after ratatui's own panic hook, which does not know about the mouse.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(std::io::stdout(), DisableMouseCapture);
+        hook(info);
+    }));
     let mut terminal = ratatui::try_init()?;
     let result = (|| {
+        execute!(std::io::stdout(), EnableMouseCapture)?;
         while !app.quit {
             while let Ok(message) = app.inbox.try_recv() {
                 app.receive(message);
             }
             terminal.draw(|frame| app.draw(frame))?;
-            if event::poll(TICK)?
-                && let Event::Key(key) = event::read()?
-                && key.kind != KeyEventKind::Release
-            {
-                app.key(key);
+            if event::poll(TICK)? {
+                match event::read()? {
+                    Event::Key(key) if key.kind != KeyEventKind::Release => app.key(key),
+                    Event::Mouse(mouse) => app.mouse(mouse),
+                    _ => {}
+                }
             }
         }
         Ok(())
     })();
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     result
 }
@@ -121,6 +135,8 @@ struct App {
     pending: Values,
     /// 0 is the status page, the last one is Wi-Fi, the printer's own tabs are between.
     page: usize,
+    /// Where each visible tab was last drawn: columns and page.
+    tab_columns: Vec<(Range<u16>, usize)>,
     list: ListState,
     popup: Option<Popup>,
     busy: Option<Busy>,
@@ -141,6 +157,7 @@ impl App {
             networks: Vec::new(),
             pending: Values::new(),
             page: 0,
+            tab_columns: Vec::new(),
             list: ListState::default().with_selected(Some(0)),
             popup: None,
             busy: None,
@@ -436,6 +453,24 @@ impl App {
         }
     }
 
+    /// Clicking a tab opens it; the wheel works like the arrow keys.
+    fn mouse(&mut self, mouse: MouseEvent) {
+        match mouse.kind {
+            MouseEventKind::ScrollDown => self.key(KeyCode::Down.into()),
+            MouseEventKind::ScrollUp => self.key(KeyCode::Up.into()),
+            MouseEventKind::Down(MouseButton::Left) if mouse.row == 0 && self.popup.is_none() => {
+                let hit = self
+                    .tab_columns
+                    .iter()
+                    .find(|(columns, _)| columns.contains(&mouse.column));
+                if let Some(&(_, page)) = hit {
+                    self.turn(page);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn turn(&mut self, page: usize) {
         self.page = page;
         self.message = Default::default();
@@ -704,7 +739,7 @@ impl App {
         self.draw_popup(frame);
     }
 
-    fn tab_bar(&self, width: u16) -> Paragraph<'static> {
+    fn tab_bar(&mut self, width: u16) -> Paragraph<'static> {
         let mut names = vec!["Status".to_string()];
         if let Some(settings) = &self.settings {
             names.extend(settings.tabs.iter().map(|t| match t.title.as_str() {
@@ -720,13 +755,19 @@ impl App {
             first += 1;
         }
         let mut spans = Vec::new();
+        let mut column = 0;
+        self.tab_columns.clear();
         for (i, name) in names.into_iter().enumerate().skip(first) {
             let style = if i == self.page {
                 Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
             } else {
                 Style::new()
             };
-            spans.push(Span::styled(format!(" {name} "), style));
+            let span = Span::styled(format!(" {name} "), style);
+            let end = column + span.width() as u16;
+            self.tab_columns.push((column..end, i));
+            column = end + 1;
+            spans.push(span);
             spans.push(Span::raw(" "));
         }
         Paragraph::new(Line::from(spans))
@@ -1074,6 +1115,47 @@ mod tests {
         assert!(!app.quit && app.popup.is_none() && app.pending.is_empty());
         app.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
         assert!(app.quit);
+    }
+
+    #[test]
+    fn mouse_opens_tabs_and_scrolls() {
+        let mock = Mock::new(Auth::None, false);
+        let mut app = start(&mock);
+        let event = |kind, column, row| MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        let click = |column, row| event(MouseEventKind::Down(MouseButton::Left), column, row);
+        // On a narrow screen the first tabs scroll away, so positions depend on the page.
+        for width in [80, 24] {
+            for page in 0..=app.wifi_page() {
+                app.turn(page);
+                screen(&mut app, width, 24);
+                for (columns, target) in app.tab_columns.clone() {
+                    for column in [columns.start, columns.end - 1] {
+                        app.turn(page);
+                        app.mouse(click(column, 0));
+                        assert_eq!(app.page, target);
+                    }
+                }
+            }
+        }
+        app.turn(1);
+        let text = screen(&mut app, 80, 24);
+        let column = text.lines().next().unwrap().find("Network").unwrap() as u16 - 1;
+        app.mouse(click(column, 1));
+        app.mouse(click(79, 0));
+        assert_eq!(app.page, 1);
+        app.mouse(event(MouseEventKind::ScrollDown, 5, 5));
+        assert_eq!(app.list.selected(), Some(1));
+        press(&mut app, "<Enter>");
+        app.mouse(click(column, 0));
+        assert!(app.page == 1 && app.popup.is_some());
+        press(&mut app, "<Esc>");
+        app.mouse(click(column, 0));
+        assert_eq!(app.page, 2);
     }
 
     #[test]
