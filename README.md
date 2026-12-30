@@ -30,6 +30,8 @@ This installs `epm` to `~/.cargo/bin`.
 epm tui
 ```
 
+![Recording of epm tui: viewing the status, changing two settings, and saving them](docs/tui.gif)
+
 This shows the status, every setting and action, and Wi-Fi setup in one place. Move with the arrow
 keys and press Enter to change something. Changes are only sent once you press `s`, review them and
 confirm. The keys are listed at the bottom.
