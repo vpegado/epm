@@ -40,5 +40,5 @@ version instead.
 4. Commit as `chore(release): vX.Y.Z`.
 5. Run `git tag -a vX.Y.Z -m vX.Y.Z`, then `git push --follow-tags`.
 
-Pushing the tag makes GitHub Actions run the tests, build a static Linux binary and publish the
-release with that version's changelog notes.
+Pushing the tag makes GitHub Actions run the tests, build static Linux binaries for x86-64
+and 64-bit ARM, and publish the release with that version's changelog notes.

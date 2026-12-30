@@ -12,9 +12,9 @@ It only manages the printer. To print, set up a queue in CUPS as usual.
 
 ## Install
 
-Download the static x86-64 Linux binary from the
-[releases page](https://github.com/vpegado/epm/releases), unpack it, and put `epm` somewhere on
-your `PATH`.
+Download a static Linux binary from the [releases page](https://github.com/vpegado/epm/releases),
+unpack it, and put `epm` somewhere on your `PATH`. Pick `x86_64` for an Intel or AMD computer, or
+`aarch64` for 64-bit ARM, such as a Raspberry Pi with a 64-bit system.
 
 To build it yourself, you need a recent [Rust toolchain](https://rustup.rs) (developed with 1.100).
 
