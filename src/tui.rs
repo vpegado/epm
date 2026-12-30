@@ -504,7 +504,9 @@ impl App {
         } else {
             let secret = kind(e) == "PWEDITBOX";
             let limits = match (kind(e), e.attr("MIN"), e.attr("MAX")) {
-                ("INTEGER", Some(min), Some(max)) => clean(&format!(" ({min}..{max})")),
+                ("INTEGER", Some(min), Some(max)) => {
+                    format!(" ({})", clean(&format!("{min}..{max}")))
+                }
                 _ => String::new(),
             };
             Popup::Input {
@@ -987,7 +989,9 @@ mod tests {
             let mock = Mock::new(auth, false);
             let mut app = start(&mock);
             press(&mut app, "<Right><Enter><Back>99<Enter>");
-            assert!(screen(&mut app, 80, 24).contains("must be 1..60"));
+            let text = screen(&mut app, 80, 24);
+            assert!(text.contains("must be 1..60"), "{text}");
+            assert!(text.contains(" Power Save (1..60) "), "{text}");
             press(&mut app, "<Back><Back>7<Enter>");
             let text = screen(&mut app, 80, 24);
             assert!(text.contains("*PowerSave"), "{text}");
