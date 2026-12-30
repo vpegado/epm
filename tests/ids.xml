@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<root><Dependencies>
+<IPAddress><Enable><Condition><Assign CURRENT="Assign_Manually"/></Condition></Enable></IPAddress>
+<Timeout><Disable><Condition><AutoOff CURRENT="Off"/></Condition></Disable></Timeout>
+</Dependencies><IDSInfo>
+<Setup STRING="System"><General TYPE="GROUP" STRING="General">
+<PowerSave TYPE="INTEGER" STRING="Power Save" CURRENT="1" FACTORY="1" MAX="60" MIN="1" STEP="1"/>
+<AutoOff TYPE="CHECKBOX" STRING="Auto Off" CURRENT="On" FACTORY="On"><Off STRING="Off"/><On STRING="On"/></AutoOff>
+<Timeout TYPE="INTEGER" STRING="" CURRENT="30" FACTORY="120" MAX="240" MIN="5" STEP="1"/>
+</General></Setup>
+<Network STRING="Network"><G TYPE="GROUP" STRING="G">
+<HostName TYPE="STATICTEXT" STRING="Host" CURRENT="printer"/>
+<HostName TYPE="EDITBOX" STRING="Host" CURRENT="printer" MAX="015"><AllowedCharacters SymbolSet="ASCII"/><UnAllowedCharacters>\&lt;&quot;&gt;</UnAllowedCharacters></HostName>
+<Location TYPE="EDITBOX" STRING="Location" CURRENT="" MAX="050"/>
+<Assign TYPE="COMBOBOX" STRING="Assign" CURRENT="Assign_Auto"><Assign_Auto STRING="Automatic"/><Assign_Manually STRING="Manually"/></Assign>
+<IPAddress TYPE="IPADDRESS" STRING="IP" CURRENT="10.0.0.2"/>
+<Key TYPE="PWEDITBOX" STRING="Key" CURRENT="hunter22" MAX="050"/>
+</G></Network>
+<Information STRING="Info"><S TYPE="GROUP" STRING="S"><PrintConfig TYPE="BUTTON" STRING="Config" BUTTONLABEL="Print"/></S></Information>
+</IDSInfo></root>
